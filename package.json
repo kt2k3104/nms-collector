@@ -1,0 +1,1 @@
+{"name":"network-monitoring-collector","version":"0.1.0","private":true,"scripts":{"start":"node index.js"},"dependencies":{"net-snmp":"3.17.0"}}

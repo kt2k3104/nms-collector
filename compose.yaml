@@ -1,0 +1,26 @@
+services:
+  router1:
+    image: nasrhassanein/snmpd-cisco
+    hostname: router1
+    networks:
+      lab:
+        ipv4_address: 172.30.250.11
+  router2:
+    image: nasrhassanein/snmpd-cisco
+    hostname: router2
+    networks:
+      lab:
+        ipv4_address: 172.30.250.12
+  collector:
+    build: .
+    environment:
+      CLOUD_API_URL: ${CLOUD_API_URL:?set remote API URL including /api/v1}
+      COLLECTOR_KEY: ${COLLECTOR_KEY:?set COLLECTOR_KEY}
+      POLL_SECONDS: ${POLL_SECONDS:-15}
+    depends_on: [router1, router2]
+    networks: [lab]
+networks:
+  lab:
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24
