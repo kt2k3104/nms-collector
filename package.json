@@ -1,9 +1,17 @@
 {
   "name": "network-monitoring-system-collector",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "commonjs",
-  "engines": { "node": "22.x" },
-  "scripts": { "start": "node src/index.js", "test": "node --test", "check": "node --check src/index.js" },
-  "dependencies": { "net-snmp": "3.17.0" }
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test",
+    "check": "node --check src/index.js"
+  },
+  "dependencies": {
+    "net-snmp": "3.17.0"
+  }
 }

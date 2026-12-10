@@ -1,0 +1,7 @@
+# Optional overlay for v0.2 Backend's managed collector API.
+# Use with compose.yaml (and compose.linux.yaml if using the Linux lab).
+services:
+  collector:
+    environment:
+      COLLECTOR_ID: ${COLLECTOR_ID:?set managed collector ID}
+      SNMP_CREDENTIALS_FILE: ${SNMP_CREDENTIALS_FILE:-config/credentials.local.json}
