@@ -1,0 +1,4 @@
+[
+  {"id":"router-01","name":"Cisco Router 01","host":"172.30.250.11","source":"simulator","profile":"cisco-ios","port":161,"community":"public"},
+  {"id":"router-02","name":"Cisco Router 02","host":"172.30.250.12","source":"simulator","profile":"cisco-ios","port":161,"community":"public"}
+]

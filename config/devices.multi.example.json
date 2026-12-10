@@ -1,0 +1,5 @@
+[
+  {"id":"cisco-virtual-01","name":"Cisco virtual router","host":"192.168.100.11","source":"virtual","profile":"cisco-ios","community_env":"LAB_SNMP_COMMUNITY"},
+  {"id":"switch-01","name":"Generic switch","host":"192.168.100.12","source":"real","profile":"generic-snmp","community_env":"LAB_SNMP_COMMUNITY"},
+  {"id":"linux-01","name":"Linux server","host":"192.168.100.13","source":"virtual","profile":"linux","community_env":"LAB_SNMP_COMMUNITY"}
+]

@@ -1,75 +1,111 @@
-# Network Monitoring System — MVP
+# Network Monitoring Collector v0.2.0
 
-Bản MVP được xây dựng từ `network-monitoring-system.rar` (backend TikTok do sinh viên cung cấp). Không sử dụng code training của công ty. Giữ NestJS 10, TypeORM, PostgreSQL, CommonEntity, UserRepository, cấu trúc Auth/DTO/JWT, Swagger và yarn.lock gốc; rút gọn phần Auth, thay nghiệp vụ TikTok bằng module monitoring. OID map trong collector dựa trên Cisco profile của source cũ.
+Collector độc lập cho hệ thống Network Monitoring: Node.js 22, ICMP, SNMPv2c, HTTP(S). Bản này được xây lại theo module/profile từ Collector MVP, giữ API contract của Backend gốc. Không yêu cầu đổi schema hay deploy Backend mới.
 
-## 1. Chạy local
+## 1. Thay thế bản cũ (WSL Ubuntu)
 
-Yêu cầu: Docker Desktop đang chạy Linux containers, Docker Compose v2; Internet để tải image và dependency. Dùng thư mục mới, không ghi đè source cũ.
+Giải nén ZIP ra thư mục tạm. Trong repository Collector hiện có, commit các thay đổi hợp lệ trước (không commit `.env*` hay thông tin SNMP thật), rồi tạo branch thử nghiệm `git switch -c feat/collector-profiles`. Dừng riêng Collector cũ bằng `docker compose stop collector`. Giữ nguyên `.git`, `.env`, `.env.local`, `.env.production` và các Docker volumes. Copy nội dung thư mục giải nén vào repo hiện có (bao gồm file ẩn `.gitignore`, `.dockerignore`, `.env.example`), kiểm tra diff. Có thể xóa file `index.js` cũ ở root vì entrypoint mới là `src/index.js`. Không chạy đồng thời hai Collector gửi cùng ID về một Backend. Nếu trước đó đã tùy chỉnh subnet/IP, giữ cấu hình tương ứng và chỉnh `config/devices.json` cho lab. `DEVICES_JSON` nếu còn được đặt sẽ ưu tiên hơn file JSON; bỏ biến này nếu muốn dùng cấu hình mới. Không dùng `docker compose down -v`.
 
-1. Sao chép `.env.example` thành `.env` (PowerShell: `Copy-Item .env.example .env`; Linux/WSL: `cp .env.example .env`). Thay tất cả giá trị `replace-with-...` bằng mật khẩu và khóa ngẫu nhiên khác nhau. Dùng chuỗi ký tự hex để tránh lỗi nội suy Compose. `DB_SYNC=true` chỉ dùng với database MVP mới. Không trỏ tới database TikTok hoặc database quan trọng.
-2. `docker compose up -d --build`
-3. `docker compose ps`
-4. `docker compose logs -f backend collector` (Ctrl+C thoát xem log, không dừng container).
-5. Mở http://localhost:9000/api/v1/health và http://localhost:9000/api/docs.
-6. Mở http://localhost:9000/api/v1/dashboard, đăng nhập theo `ADMIN_EMAIL` và `ADMIN_PASSWORD` trong `.env`. Tài khoản được seed lần đầu, đổi env không tự đổi mật khẩu trong DB. Giao diện cập nhật mỗi 5 giây, collector mặc định polling mỗi 15 giây (có thể lâu hơn khi timeout). Traffic bps chỉ có sau hai mẫu hợp lệ.
+## 2. Chạy hai Cisco Simulator như trước
 
-Để dừng: `docker compose down`. Dữ liệu lưu trong volume `nms_db`. **Không chạy `docker compose down -v` nếu cần giữ dữ liệu.**
+Backend local phải đang chạy và có network `nms-cloud`, service alias `backend` (đã thiết lập ở MVP). Kiểm tra `docker network inspect nms-cloud`. Nếu chạy với cloud mà network chưa có, tạo `docker network create nms-cloud` một lần. Hai simulator và Collector chung lab subnet 172.30.250.0/24. Không mở UDP 161 ra Internet.
 
-Nếu subnet 172.30.250.0/24 trùng mạng trên máy, đổi subnet, IP hai router trong Compose và `DEVICES_JSON` (đối với compose.lab.yaml: cập nhật cấu hình DEVICES_JSON hoặc mặc định trong collector/index.js).
+Ví dụ `.env.local` (giữ key thực tế của Backend local):
 
-## 2. Các API chính
+```dotenv
+CLOUD_API_URL=http://backend:9000/api/v1
+COLLECTOR_KEY=replace-with-your-local-key
+POLL_SECONDS=15
+POLL_CONCURRENCY=2
+DEVICES_FILE=config/devices.json
+```
 
-Base URL `http://localhost:9000/api/v1`.
+```bash
+# Trong repo Collector hiện có; dùng .env nếu chưa tách môi trường.
+docker compose --env-file .env.local config --quiet
+docker compose --env-file .env.local up -d router1 router2
+docker compose --env-file .env.local up -d --build --no-deps collector
+docker compose --env-file .env.local ps -a
+docker compose --env-file .env.local logs --tail=40 collector
+```
 
-| Method | Route | Xác thực | Mục đích |
-|---|---|---|---|
-| GET | /health | Không | Kiểm tra backend đã khởi động |
-| POST | /auth/login | Email/password | Nhận data.access_token (1h) |
-| GET | /auth/me | Bearer JWT | Thông tin tài khoản |
-| POST | /metrics/ingest | x-collector-key | Collector gửi mẫu |
-| GET | /devices | Bearer JWT | Danh sách, mẫu mới nhất, trạng thái và cảnh báo |
-| GET | /devices/:id/metrics?limit=60 | Bearer JWT | Lịch sử tăng dần theo thời gian |
+Mở http://localhost:9000/api/v1/dashboard. ID router-01/router-02 giữ nguyên; Backend upsert cùng ID. Đợi ít nhất hai mẫu hợp lệ mới đánh giá tốc độ interface. Log `uploaded` chỉ được ghi sau HTTP 2xx và response `{ "success": true }`.
 
-Swagger: gọi login, copy `data.access_token`, bấm Authorize và dán token (không thêm Bearer nếu Swagger tự thêm). Gọi GET /devices. Không dùng ingestion thủ công để giả lập kết quả thực nghiệm thực tế.
+Muốn chạy Cloud, dùng `.env.production` với `CLOUD_API_URL=https://network-monitoring-system.duckdns.org/api/v1` và key Cloud; thực hiện `docker compose --env-file .env.production up -d --no-deps --force-recreate collector`. Không cần build lại nếu không sửa code. Dashboard Cloud: https://network-monitoring-system.duckdns.org/api/v1/dashboard. Một Collector chỉ gửi về một môi trường ở mỗi thời điểm. `.env*` chỉ chứa secret cục bộ; không commit, không gửi qua chat. Nếu biến được export trong shell, nó có thể ghi đè `--env-file`; unset biến xung đột trước khi chạy.
 
-Dashboard HTML là giao diện kiểm chứng tối thiểu không phụ thuộc Next.js. Frontend Next.js có thể gọi cùng API (mặc định CORS http://localhost:3000). Access token chỉ lưu trong bộ nhớ của dashboard. Đăng xuất là xóa token phía trình duyệt; token còn hiệu lực tối đa 1h, không có refresh hoặc thu hồi session.
+## 3. Thử thêm Linux Net-SNMP Agent (tùy chọn)
 
-## 3. Kiến trúc và dữ liệu
+`compose.linux.yaml` là overlay, giữ hai Cisco simulator và tạo thêm Debian container chạy `snmpd`, địa chỉ 172.30.250.13. Không phải router Cisco và không phải số liệu thiết bị vật lý. CPU/RAM mà agent nhìn thấy có thể là của kernel/host, không nhất thiết là tài nguyên cgroup của container. File `config/devices.linux-lab.json` có 3 thiết bị. Community `public` chỉ dùng ở lab cô lập.
 
-- Hai container SNMP simulator ở Docker network `lab`, IP riêng .11 và .12. Không publish UDP 161 ra host/internet. Collector truy vấn ICMP và SNMPv2c read-only `public` trong lab.
-- Collector chạy riêng, gửi HTTP JSON đến backend; khi triển khai qua Internet phải dùng HTTPS.
-- Backend quản lý thiết bị theo ID do collector cấu hình. Thiết bị tự xuất hiện khi nhận mẫu đầu tiên; chưa có CRUD thiết bị trên Web. Backend không gửi SNMP và không cần vào mạng lab. PostgreSQL lưu `users`, `devices`, `metric_samples`. Mỗi mẫu dùng UUID để chống ghi trùng khi retry. Metric snapshot dạng JSONB; index theo device + thời gian.
-- `ONLINE` = SNMP có phản hồi; `DEGRADED` = ICMP phản hồi nhưng SNMP không thu được dữ liệu; `UNREACHABLE` = ICMP không phản hồi và SNMP thất bại; `UNKNOWN` = thiếu dữ liệu đo để kết luận hoặc mẫu quá cũ. Đây là trạng thái quan sát từ Collector, không phải xác định nguyên nhân gốc.
-- Ngưỡng cố định (demo): CPU >80%, RAM >85%, RTT >100 ms, packet loss >10%, admin up/oper down. Cảnh báo là các điều kiện trên từng mẫu, không có workflow incident, email, WebSocket, xác nhận cảnh báo hay tự phục hồi. Các điều kiện mẫu cũ lưu trong DB; giao diện xem điều kiện hiện tại.
-- CPU/RAM simulator là số mô phỏng của agent, không phản ánh tài nguyên router Cisco thật; latency/loss đo bằng ping, counters lấy từ SNMP interface. Dữ liệu thiếu hiển thị `—`, không tự sinh giá trị giả. RTT là ICMP RTT từ Collector đến node, không đại diện QoS end-to-end doanh nghiệp. Uptime là sysUpTime của agent. Tốc độ bps tính từ chênh lệch counter; bỏ mẫu khi counter giảm hoặc agent uptime giảm; chưa xử lý đầy đủ wrap/discontinuity. CPU lấy trung bình các giá trị hợp lệ trong bảng CPU 5s, RAM cộng các pool used/free có cùng index.
-- Tham khảo: https://hub.docker.com/r/nasrhassanein/snmpd-cisco ; https://www.npmjs.com/package/net-snmp ; RFC 3416, RFC 2863, RFC 792.
+```bash
+# DEVICES_JSON phải không được đặt (hoặc rỗng) để overlay có hiệu lực.
+docker compose --env-file .env.local -f compose.yaml -f compose.linux.yaml up -d --build linux1 collector
+docker compose --env-file .env.local -f compose.yaml -f compose.linux.yaml logs --tail=40 linux1 collector
+```
 
-## 4. Thực nghiệm tối thiểu để chụp và viết báo cáo
+Mong đợi log `linux-01 profile=linux` và một thiết bị mới trên Dashboard. Nếu CPU/RAM thiếu, kiểm tra agent/MIB; không coi dữ liệu thiếu là 0. Các lệnh sau dừng lab Linux và chuyển Collector về cấu hình hai router:
 
-A. Bình thường: chạy hai simulator, chụp dashboard sau khi có vài mẫu. Ghi timestamp, RTT, CPU/RAM, trạng thái interface và dữ liệu lịch sử.
+```bash
+docker compose --env-file .env.local -f compose.yaml -f compose.linux.yaml stop linux1
+docker compose --env-file .env.local up -d --no-deps --force-recreate collector
+```
 
-B. Mất kết nối có chủ đích: ghi giờ UTC khi chạy `docker compose stop router1`. Đợi dashboard xuất hiện `UNREACHABLE` hoặc trạng thái tương ứng kết quả đo. Ghi thời gian sample và thời điểm quan sát trên Web. Chạy `docker compose start router1`, quan sát khôi phục. Lặp ít nhất 3 lần nếu có thể. Tính thời gian phát hiện = timestamp ghi nhận sự cố trong thử nghiệm trừ timestamp thao tác gây sự cố (đồng bộ đồng hồ); độ trễ nhận = received_at - observed_at, bao gồm thời gian polling, xử lý, truyền. Không ghi số liệu nếu chưa đo.
+Backend MVP không có xóa thiết bị; Linux-01 cũ vẫn xuất hiện và trở thành UNKNOWN khi stale. Không xóa DB để dọn giao diện.
 
-C. Mất Collector: `docker compose stop collector`, sau thời gian STALE_SECONDS kể từ mẫu cuối cùng trạng thái phải chuyển UNKNOWN thay vì kết luận thiết bị mất kết nối. `docker compose start collector` để khôi phục.
+## 4. Thiết bị ngoài Docker lab (GNS3/EVE-NG/Containerlab/thiết bị được phép giám sát)
 
-D. Cảnh báo vượt ngưỡng: quan sát các mẫu thật trả từ simulator. Nếu không xuất hiện tự nhiên, đánh giá luật cảnh báo bằng unit test và ghi rõ đây là kiểm thử phần mềm với input kiểm soát, không phải đo quá tải Cisco thật. Không sửa giá trị DB để tạo minh chứng thực nghiệm mạng.
+Điều kiện: có đường định tuyến từ máy chạy Collector tới IP quản trị, cho phép ICMP và UDP SNMP (thường 161), cấu hình SNMP agent read-only. Không có khả năng tự động mở bridge/VPN hay bật SNMP trên thiết bị. Chỉ truy vấn thiết bị được phép. SNMPv2c không mã hóa community và payload; dùng trong lab hoặc mạng quản trị tin cậy, không truy vấn qua Internet. Hạ tầng doanh nghiệp cần SNMPv3 authPriv, ACL và quản lý secret phù hợp; chưa có trong bản này.
 
-Kiểm tra DB: `docker compose exec postgres psql -U nms -d network_monitoring_mvp` (thay user/db theo .env), sau đó `SELECT device_id,observed_at,received_at,alerts FROM metric_samples ORDER BY id DESC LIMIT 10;`.
+Copy `config/devices.multi.example.json` thành `config/devices.local.json` (đã ignore) và chỉnh IP/ID/name/source/profile. Dùng `community_env: "LAB_SNMP_COMMUNITY"` cùng biến môi trường tương ứng, hoặc `community` trong file local không commit. Ví dụ:
 
-## 5. Tách môi trường local và Cloud (sau khi local chạy)
+```json
+[{"id":"switch-01","name":"Switch lab","host":"192.168.100.12","source":"virtual","profile":"generic-snmp","port":161,"community_env":"LAB_SNMP_COMMUNITY"}]
+```
 
-Trên VPS có Docker, copy code và `.env` với khóa riêng, khởi chạy `docker compose up -d --build postgres backend`. Backend publish vào loopback 127.0.0.1:9000; cần HTTPS reverse proxy có chứng chỉ hợp lệ tới port này, mở 443, cấu hình CORS đúng frontend, không công khai DB/SNMP. Kiểm tra health qua tên miền. Máy local dùng cùng COLLECTOR_KEY, thêm `CLOUD_API_URL=https://<domain>/api/v1` vào `.env`. Dừng lab full compose trước, rồi `docker compose -f compose.lab.yaml up -d --build`. Mạng lab không kết nối PostgreSQL; Collector gửi dữ liệu qua HTTPS tới VPS. Kiểm tra dashboard trên VPS để chứng minh hai môi trường tách biệt. Không ghi báo cáo là đã deploy Cloud nếu mới thử local.
+`source`: simulator, virtual, real. `profile`: auto, generic-snmp, cisco-ios, linux. ID duy nhất trên một Backend, không tái sử dụng ID cho thiết bị khác. Host IPv4 hoặc hostname. Profile auto sử dụng sysObjectID, có fallback nhận diện Cisco IOS từ mô tả, không biết thì generic. Các thiết bị khác hãng có thể cung cấp các metric chuẩn, nhưng chưa có bộ MIB riêng xác thực cho MikroTik/Juniper/Arista.
 
-## 6. Kiểm tra và xử lý lỗi
+Cách dễ nhất trên Linux/WSL khi host đã có route phù hợp: chạy trực tiếp (không cần Docker Collector):
 
-- Lỗi build: xem `docker compose build backend` / `docker compose build collector`, gửi lỗi đầu tiên. Backend giữ lockfile Yarn gốc; chưa có lockfile collector. Môi trường kiểm tra của ChatGPT không có Docker và không kết nối npm registry, do đó chưa xác nhận dependency build hoặc chạy end-to-end. Đã kiểm tra cú pháp TS/JS, parse YAML và test trực tiếp logic cảnh báo thuần. Đây là mã MVP cần chạy xác nhận trên máy sinh viên.
-- Backend báo DB error: kiểm tra postgres health, POSTGRES_* và DB_SYNC. Không reset volume vô điều kiện.
-- API 401 ingestion: xác nhận COLLECTOR_KEY giống nhau ở hai service.
-- Nếu SNMP thất bại: `docker compose exec collector ping -c 3 172.30.250.11`; kiểm tra `docker compose logs router1 collector` và image; xác nhận UDP 161, SNMP version 2c/community public. Không mở port SNMP ra Internet.
-- CPU/RAM trống: kiểm tra OID được agent hỗ trợ, không thay bằng random phía backend. OID standard hệ thống có thể vẫn hoạt động.
-- Chạy unit tests sau khi build: `docker compose exec backend yarn test --runInBand`.
+```bash
+sudo apt-get install -y iputils-ping
+npm install
+# .env.external riêng (đã ignore): CLOUD_API_URL=http://localhost:9000/api/v1 hoặc HTTPS Cloud;
+# COLLECTOR_KEY, DEVICES_FILE=config/devices.local.json, LAB_SNMP_COMMUNITY, POLL_SECONDS=15
+node --env-file=.env.external src/index.js
+```
 
-## 7. Giới hạn của MVP
+Hoặc dùng Compose riêng với `network_mode: host` (Linux, với WSL tùy engine/topology; phải xác nhận host network thực tế). Dùng tên project riêng để tránh xóa container lab vô tình. Dừng Collector lab trước nếu cùng device ID.
 
-Dùng schema sync cho DB demo mới thay vì migrations; chưa có rate limiting, quản lý nhiều user, refresh tokens, token revocation, secret rotation, queue bền vững, retention, backup, TLS trong lab, dynamic profiles hoặc CRUD thiết bị trên web. Chỉ triển khai local mặc định. Trước khi mở Internet cần thiết lập HTTPS, secret mạnh, giới hạn truy cập/rate limit và cấu hình Swagger phù hợp. Không đánh đồng simulator với Cisco IOS thật, hay dữ liệu mô phỏng với doanh nghiệp thật. Các mục báo cáo chưa thực hiện nên đưa vào hạn chế/hướng phát triển.
-# nms-collector
+```bash
+docker compose -p nms-external --env-file .env.external -f compose.external.yaml up -d --build
+docker compose -p nms-external --env-file .env.external -f compose.external.yaml logs --tail=40 collector
+```
+
+Trong host mode, local API URL là `http://localhost:9000/api/v1` nếu cùng Docker host, không phải `backend:9000`. Nếu cần thêm biến community khác, khai báo vào `environment` Compose hoặc dùng file local. HTTP từ host khác bị chặn mặc định; `ALLOW_INSECURE_HTTP=true` chỉ dùng mạng thử nghiệm tin cậy.
+
+## 5. Profiles và module
+
+- `src/collectors/`: ICMP, SNMP client, SNMP orchestration và chuẩn hóa interfaces.
+- `src/profiles/`: generic dùng SNMPv2-MIB + IF-MIB; Cisco thêm CPU/MEMORY POOL MIB; Linux thêm HOST-RESOURCES-MIB; registry chọn profile. Thêm profile bằng file export `{id,tables,metrics}` rồi đăng ký registry. Các field mới ngoài IngestDto không được gửi nếu chưa nâng Backend.
+- `src/services/`: cấu hình, polling giới hạn đồng thời, upload HTTP có retry cho lỗi tạm thời (cùng UUID để Backend deduplicate).
+- `src/utils/`: xử lý giá trị SNMP, Counter64 BigInt, tốc độ dùng delta và monotonic clock. Lấy mẫu đầu, reset/wrap, discontinuity hoặc khoảng cách quá lớn: bỏ qua tốc độ; không đoán. Nếu thiết bị reset mà counter đã vượt giá trị cũ và không báo discontinuity/uptime, không thể phát hiện chắc chắn. Tốc độ là xấp xỉ theo thời điểm lấy mẫu tổng hợp, không đo liên tục.
+
+## 6. API contract và giới hạn
+
+POST `${CLOUD_API_URL}/metrics/ingest`, header `x-collector-key`, JSON theo `backend/src/modules/monitoring/ingest.dto.ts` của MVP. Bắt buộc `device_id`, UUID v4 `sample_id`, `name`, `host`, `source`, `observed_at`, `snmp_ok`. Các metric không có dữ liệu được bỏ qua; tối đa 128 interfaces. Không gửi profile, sysObjectID, community hoặc trường mới vì Backend cấm thuộc tính ngoài DTO. `sysUpTime` là thời gian hoạt động SNMP subsystem, không nhất thiết uptime hệ điều hành. ICMP mất 100% khác với lỗi thực thi ping (unknown). SNMP status dựa trên ít nhất một system OID hợp lệ, không đảm bảo mọi table đọc được. Các bảng SNMP giới hạn 1024 hàng, deadline 8s mỗi walk; bảng lỗi bỏ qua. Poll interval là mục tiêu, thiết bị lỗi hoặc số lượng lớn làm vòng lấy mẫu dài hơn. Backend stale mặc định 75s; cần điều chỉnh nếu chu kỳ thực tế dài. Không có persistent queue; có thể mất mẫu khi Cloud lỗi kéo dài. Không có API lấy cấu hình động, heartbeat riêng, per-collector credential hay SNMPv3; Backend hiện yêu cầu snmp_ok và cảnh báo khi false nên chưa hỗ trợ ICMP-only đúng nghĩa. Tính năng này cần nâng cấp Backend đồng thời. Không tự nhận đã tương thích với mọi model thiết bị.
+
+## 7. Kiểm thử và kết quả tại thời điểm đóng gói
+
+```bash
+npm test
+```
+
+14 test chạy bằng Node.js 22, không cần net-snmp cài sẵn: profile selection, Cisco/Linux math, counter, ping parsing, config validation, SNMP mock, giới hạn concurrency, HTTP server local mô phỏng backend, retry. Đã kiểm tra syntax toàn bộ JS và parse YAML. Chưa chạy Docker build, SNMP thật hoặc NestJS hiện tại vì môi trường tạo ZIP không có Docker và npm registry trả EAI_AGAIN. Phiên bản net-snmp giữ 3.17.0 như MVP; chưa có package-lock vì không tải được registry. Sau khi thử thành công trên WSL, tạo lockfile bằng `npm install --package-lock-only` và commit lockfile để build sau dùng npm ci. Đây không phải release production đã kiểm chứng.
+
+Kịch bản kiểm thử trên WSL: (1) hai router đều gửi mẫu, (2) stop router1 và kiểm tra cảnh báo, (3) start lại, (4) thêm Linux và kiểm tra profile/metric, (5) đổi môi trường collector sang Cloud, (6) theo dõi dữ liệu lịch sử tăng. Khi log HTTP 401: key sai, HTTP 400: kiểm tra DTO và đồng hồ, SNMP false: kiểm tra IP/port/community/ACL, ICMP unknown: kiểm tra quyền ping/DNS. Không tắt kiểm tra TLS.
+
+## Tài liệu kỹ thuật
+- net-snmp API: https://www.npmjs.com/package/net-snmp
+- SNMPv2-MIB: https://www.rfc-editor.org/rfc/rfc3418
+- IF-MIB: https://www.rfc-editor.org/rfc/rfc2863
+- HOST-RESOURCES-MIB: https://www.rfc-editor.org/rfc/rfc2790

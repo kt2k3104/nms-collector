@@ -1,0 +1,11 @@
+# Optional overlay: adds a Linux Net-SNMP agent without replacing the existing Cisco simulators.
+services:
+  linux1:
+    build: ./lab/linux
+    hostname: linux1
+    networks:
+      lab:
+        ipv4_address: 172.30.250.13
+  collector:
+    environment:
+      DEVICES_FILE: config/devices.linux-lab.json

@@ -1,0 +1,17 @@
+# Standalone collector for an existing reachable network; use on Linux/WSL with working routes.
+services:
+  collector:
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      CLOUD_API_URL: ${CLOUD_API_URL:?set backend URL}
+      COLLECTOR_KEY: ${COLLECTOR_KEY:?set collector key}
+      POLL_SECONDS: ${POLL_SECONDS:-15}
+      POLL_CONCURRENCY: ${POLL_CONCURRENCY:-2}
+      DEVICES_FILE: ${DEVICES_FILE:-config/devices.local.json}
+      DEVICES_JSON: ${DEVICES_JSON:-}
+      LAB_SNMP_COMMUNITY: ${LAB_SNMP_COMMUNITY:-}
+      ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
+    volumes:
+      - ./config:/app/config:ro

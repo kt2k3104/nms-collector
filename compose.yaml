@@ -13,12 +13,19 @@ services:
         ipv4_address: 172.30.250.12
   collector:
     build: .
+    restart: unless-stopped
     environment:
-      CLOUD_API_URL: ${CLOUD_API_URL:?set remote API URL including /api/v1}
-      COLLECTOR_KEY: ${COLLECTOR_KEY:?set COLLECTOR_KEY}
+      CLOUD_API_URL: ${CLOUD_API_URL:?set backend URL}
+      COLLECTOR_KEY: ${COLLECTOR_KEY:?set collector key}
       POLL_SECONDS: ${POLL_SECONDS:-15}
+      POLL_CONCURRENCY: ${POLL_CONCURRENCY:-2}
+      DEVICES_FILE: ${DEVICES_FILE:-config/devices.json}
+      DEVICES_JSON: ${DEVICES_JSON:-}
+      LAB_SNMP_COMMUNITY: ${LAB_SNMP_COMMUNITY:-}
+    volumes:
+      - ./config:/app/config:ro
     depends_on: [router1, router2]
-    networks: [lab]
+    networks: [lab, cloud]
 networks:
   lab:
     ipam:
