@@ -24,3 +24,6 @@ networks:
     ipam:
       config:
         - subnet: 172.30.250.0/24
+  cloud:
+    external: true
+    name: nms-cloud
